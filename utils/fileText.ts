@@ -85,3 +85,16 @@ export const readDocumentFile = async (file: File): Promise<ImportedDocument> =>
     `Nepodporovaný soubor „${file.name}“. Podporujeme ${ACCEPTED_HINT}.`
   );
 };
+
+/**
+ * Lets the browser paint before we start parsing. A PDF is parsed on this thread
+ * (see utils/pdfText.ts), so without this the "Načítám…" state would never show.
+ */
+export const yieldToPaint = () =>
+  new Promise<void>(resolve => {
+    if (typeof requestAnimationFrame !== 'function') {
+      setTimeout(resolve, 0);
+      return;
+    }
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+  });
