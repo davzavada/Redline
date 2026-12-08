@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generateSmartDiff, summarizeDiff, tokenize } from './diffEngine';
+import { countChars, generateSmartDiff, summarizeDiff, tokenize } from './diffEngine';
 import { ChangeType, DiffSegment } from '../types';
 
 // --- helpers ----------------------------------------------------------------
@@ -361,5 +361,34 @@ describe('robustness', () => {
     expectWellFormed(a, b, segments);
     expect(elapsed).toBeLessThan(2000);
     expect(summarizeDiff(segments, a, b).added).toBeGreaterThan(50);
+  });
+});
+
+describe('character counts', () => {
+  it('counts the characters of added, removed and re-cased text, spaces included', () => {
+    const a = 'Příliš žluťoučký kůň úpěl ódy.';
+    const b = 'Příliš ŽLUŤOUČKÝ kůň zpíval ódy na měsíci.';
+    const segments = generateSmartDiff(a, b);
+    const stats = summarizeDiff(segments, a, b);
+    const charsOf = (type: ChangeType) =>
+      segments.filter(s => s.type === type).reduce((n, s) => n + [...s.text].length, 0);
+    expect(stats.addedChars).toBe(charsOf(ChangeType.ADDED));
+    expect(stats.removedChars).toBe(charsOf(ChangeType.REMOVED));
+    expect(stats.caseChangedChars).toBe('ŽLUŤOUČKÝ'.length);
+    expect(stats.addedChars).toBeGreaterThan(0);
+    expect(stats.removedChars).toBeGreaterThan(0);
+  });
+
+  it('counts an emoji as one character', () => {
+    expect(countChars('a😀b')).toBe(3);
+  });
+
+  it('reports no characters when nothing changed', () => {
+    const segments = generateSmartDiff('stejný text', 'stejný text');
+    expect(summarizeDiff(segments, 'stejný text', 'stejný text')).toMatchObject({
+      addedChars: 0,
+      removedChars: 0,
+      caseChangedChars: 0,
+    });
   });
 });

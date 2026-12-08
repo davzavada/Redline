@@ -685,9 +685,26 @@ export interface DiffStats {
   caseChanged: number;
   /** Every flagged segment — what the change navigator steps through. */
   total: number;
+  /** Characters inserted, spaces included, counted as the reader sees them. */
+  addedChars: number;
+  /** Characters struck out of the source, spaces included. */
+  removedChars: number;
+  /** Characters of the re-cased words. */
+  caseChangedChars: number;
   /** The documents differ, but only in whitespace: nothing to redline. */
   formattingOnly: boolean;
 }
+
+/**
+ * Characters as a reader counts them: by code point, so an emoji or a letter
+ * outside the basic plane is one character, not the two UTF-16 units
+ * `String.length` would report.
+ */
+export const countChars = (text: string): number => {
+  let n = 0;
+  for (const _ of text) n++;
+  return n;
+};
 
 export const summarizeDiff = (
   segments: DiffSegment[],
@@ -697,11 +714,30 @@ export const summarizeDiff = (
   let added = 0;
   let removed = 0;
   let caseChanged = 0;
+  let addedChars = 0;
+  let removedChars = 0;
+  let caseChangedChars = 0;
   for (const seg of segments) {
-    if (seg.type === ChangeType.ADDED) added++;
-    else if (seg.type === ChangeType.REMOVED) removed++;
-    else if (seg.type === ChangeType.CASE_CHANGED) caseChanged++;
+    if (seg.type === ChangeType.ADDED) {
+      added++;
+      addedChars += countChars(seg.text);
+    } else if (seg.type === ChangeType.REMOVED) {
+      removed++;
+      removedChars += countChars(seg.text);
+    } else if (seg.type === ChangeType.CASE_CHANGED) {
+      caseChanged++;
+      caseChangedChars += countChars(seg.text);
+    }
   }
   const total = added + removed + caseChanged;
-  return { added, removed, caseChanged, total, formattingOnly: total === 0 && original !== modified };
+  return {
+    added,
+    removed,
+    caseChanged,
+    total,
+    addedChars,
+    removedChars,
+    caseChangedChars,
+    formattingOnly: total === 0 && original !== modified,
+  };
 };
