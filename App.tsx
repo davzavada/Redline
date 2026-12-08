@@ -4,6 +4,7 @@ import InputPanel from './components/InputPanel';
 import RedlineViewer from './components/RedlineViewer';
 import ExportModal from './components/ExportModal';
 import DocumentViewer from './components/DocumentViewer';
+import CharacterCount from './components/CharacterCount';
 import { DiffStats, generateSmartDiff, summarizeDiff } from './utils/diffEngine';
 import { PdfSource } from './utils/pdfText';
 import { Settings as SettingsIcon } from 'lucide-react';
@@ -19,13 +20,17 @@ interface Settings {
   fontSize: number;
   removeLineBreaks: boolean;
   removeExtraSpaces: boolean;
-  /** 'columns' edits the two texts side by side, 'viewer' reads the result. */
-  view?: 'columns' | 'viewer';
+  /**
+   * 'columns' edits the two texts side by side, 'viewer' reads the result,
+   * 'count' counts characters for a translation quote, with no comparison.
+   */
+  view?: 'columns' | 'viewer' | 'count';
   /** What the change summary counts: the edits themselves, or their characters. */
   countUnit?: 'changes' | 'chars';
 }
 
 const SETTINGS_KEY = 'redline-settings';
+const COUNT_HASH = '#znaky';
 const WORKSPACE_KEY = 'redline-workspace';
 
 // Czech pluralization helper: 1 → one, 2–4 → few, 0 & 5+ → many
@@ -123,22 +128,28 @@ const App: React.FC = () => {
   };
 
   const [settings, setSettings] = useState<Settings>(() => {
+    // #znaky opens the character count straight away, so it can be bookmarked.
+    const opensCount = typeof window !== 'undefined' && window.location.hash === COUNT_HASH;
     const saved = localStorage.getItem(SETTINGS_KEY);
     if (saved) {
       try {
-        return JSON.parse(saved);
+        const parsed: Settings = JSON.parse(saved);
+        if (opensCount) return { ...parsed, view: 'count' };
+        // The count is reached by its address or its button, not left behind by
+        // the last visit: someone opening Redline expects the comparison.
+        return parsed.view === 'count' ? { ...parsed, view: 'columns' } : parsed;
       } catch (e) {
         console.error('Failed to parse settings', e);
       }
     }
     return {
+      view: opensCount ? 'count' : 'columns',
       font: 'sans',
       theme: 'light',
       accentColor: '#3b82f6', // blue-500
       fontSize: 14,
       removeLineBreaks: false,
       removeExtraSpaces: false,
-      view: 'columns',
     };
   });
 
@@ -162,6 +173,30 @@ const App: React.FC = () => {
   useEffect(() => {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
   }, [settings]);
+
+  // Keep the address in step with the count view, so it can be bookmarked and
+  // the back button leaves it.
+  useEffect(() => {
+    const inCount = settings.view === 'count';
+    if (inCount && window.location.hash !== COUNT_HASH) {
+      window.history.pushState(null, '', COUNT_HASH);
+    } else if (!inCount && window.location.hash === COUNT_HASH) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }, [settings.view]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const inCount = window.location.hash === COUNT_HASH;
+      setSettings(s => (inCount === (s.view === 'count') ? s : { ...s, view: inCount ? 'count' : 'columns' }));
+    };
+    window.addEventListener('hashchange', onHashChange);
+    window.addEventListener('popstate', onHashChange);
+    return () => {
+      window.removeEventListener('hashchange', onHashChange);
+      window.removeEventListener('popstate', onHashChange);
+    };
+  }, []);
 
   // Persist workspace (debounced) so a refresh never loses work
   useEffect(() => {
@@ -284,8 +319,8 @@ const App: React.FC = () => {
   // Keyboard shortcuts: Alt+↓ / Alt+↑ steps through changes
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      // The document view has its own stepper, over its own marks.
-      if (settings.view === 'viewer') return;
+      // The document view has its own stepper, over its own marks; the count has none.
+      if (settings.view === 'viewer' || settings.view === 'count') return;
       if (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
         e.preventDefault();
         navigateChange(e.key === 'ArrowDown' ? 'next' : 'prev');
@@ -359,6 +394,14 @@ const App: React.FC = () => {
 
   const isViewer = settings.view === 'viewer';
 
+  if (settings.view === 'count') {
+    return (
+      <div className={`flex flex-col h-screen overflow-hidden ${themeClasses[settings.theme]} ${fontClasses[settings.font]}`}>
+        <CharacterCount settings={settings} onExit={() => setSettings(s => ({ ...s, view: 'columns' }))} />
+      </div>
+    );
+  }
+
   if (isViewer) {
     return (
       <div className={`flex flex-col h-screen overflow-hidden ${themeClasses[settings.theme]} ${fontClasses[settings.font]}`}>
@@ -394,6 +437,16 @@ const App: React.FC = () => {
                 scrollRef={leftRef}
                 onScroll={handleScroll}
                 settings={settings}
+                headerAction={
+                  <button
+                    onClick={() => setSettings(s => ({ ...s, view: 'count' }))}
+                    className={`${settingChipClass(false)} flex items-center gap-1`}
+                    title="Spočítat znaky a normostrany pro nacenění překladu — bez porovnávání"
+                  >
+                    <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14" /></svg>
+                    Počet znaků
+                  </button>
+                }
              />
           </div>
 
