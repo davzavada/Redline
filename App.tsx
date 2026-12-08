@@ -21,6 +21,8 @@ interface Settings {
   removeExtraSpaces: boolean;
   /** 'columns' edits the two texts side by side, 'viewer' reads the result. */
   view?: 'columns' | 'viewer';
+  /** What the change summary counts: the edits themselves, or their characters. */
+  countUnit?: 'changes' | 'chars';
 }
 
 const SETTINGS_KEY = 'redline-settings';
@@ -78,6 +80,9 @@ const App: React.FC = () => {
     removed: 0,
     caseChanged: 0,
     total: 0,
+    addedChars: 0,
+    removedChars: 0,
+    caseChangedChars: 0,
     formattingOnly: false,
   });
 
@@ -320,6 +325,15 @@ const App: React.FC = () => {
 
   const { added: addedCount, removed: removedCount, caseChanged: caseCount, total: changesCount } = diffStats;
 
+  // The summary counts either the edits or the characters they touch; the
+  // navigator always steps through edits.
+  const countsChars = settings.countUnit === 'chars';
+  const shownAdded = countsChars ? diffStats.addedChars : addedCount;
+  const shownRemoved = countsChars ? diffStats.removedChars : removedCount;
+  const shownCase = countsChars ? diffStats.caseChangedChars : caseCount;
+  const changedChars = diffStats.addedChars + diffStats.removedChars + diffStats.caseChangedChars;
+  const formatChars = (n: number) => `${n.toLocaleString('cs-CZ')} ${plural(n, 'znak', 'znaky', 'znaků')}`;
+
   const fontClasses = {
     sans: 'font-sans',
     serif: 'font-serif',
@@ -558,17 +572,38 @@ const App: React.FC = () => {
                      </div>
                   </div>
 
-                  <div className="h-[36px] w-full flex items-center justify-between px-3">
-                     <div className="flex gap-3 text-[9px] font-bold uppercase tracking-tight">
-                        <div className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span><span className="text-slate-500">Přidáno · {addedCount}</span></div>
-                        <div className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-red-400"></span><span className="text-slate-500">Smazáno · {removedCount}</span></div>
-                        <div className="flex items-center gap-1" title="Stejné slovo, jiná velikost písmen — pouze podtrženo"><span className="w-1.5 h-1.5 rounded-full bg-amber-400"></span><span className="text-slate-500">Velikost · {caseCount}</span></div>
+                  <div className="h-[36px] w-full flex items-center justify-between gap-2 px-3">
+                     <div className="flex items-center gap-3 text-[9px] font-bold uppercase tracking-tight whitespace-nowrap">
+                        <div className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span><span className="text-slate-500 tabular-nums">Přidáno · {shownAdded.toLocaleString('cs-CZ')}</span></div>
+                        <div className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-red-400"></span><span className="text-slate-500 tabular-nums">Smazáno · {shownRemoved.toLocaleString('cs-CZ')}</span></div>
+                        <div className="flex items-center gap-1" title="Stejné slovo, jiná velikost písmen — pouze podtrženo"><span className="w-1.5 h-1.5 rounded-full bg-amber-400"></span><span className="text-slate-500 tabular-nums">Velikost · {shownCase.toLocaleString('cs-CZ')}</span></div>
                      </div>
-                     <span className="text-[10px] text-slate-400 italic">
-                        {changesCount === 0
-                          ? (diffStats.formattingOnly ? 'Beze změn · jen formátování' : 'Beze změn')
-                          : `${changesCount} ${plural(changesCount, 'úprava', 'úpravy', 'úprav')}`}
-                     </span>
+                     <div className="flex items-center gap-2 min-w-0">
+                        <span className="hidden min-[1400px]:inline text-[10px] text-slate-400 italic truncate">
+                           {changesCount === 0
+                             ? (diffStats.formattingOnly ? 'Beze změn · jen formátování' : 'Beze změn')
+                             : countsChars
+                               ? formatChars(changedChars)
+                               : `${changesCount} ${plural(changesCount, 'úprava', 'úpravy', 'úprav')}`}
+                        </span>
+                        <div
+                          role="group"
+                          aria-label="Počítat"
+                          className={`flex shrink-0 border rounded-md p-px ${isDark ? 'border-slate-700' : 'border-slate-200'}`}
+                        >
+                          {([['changes', 'Úpravy', 'Počítat úpravy'], ['chars', 'Znaky', 'Počítat znaky přidaného, smazaného a změněného textu (včetně mezer)']] as const).map(([id, lbl, tip]) => (
+                            <button
+                              key={id}
+                              onClick={() => setSettings(s => ({ ...s, countUnit: id }))}
+                              aria-pressed={(settings.countUnit ?? 'changes') === id}
+                              title={tip}
+                              className={settingChipClass((settings.countUnit ?? 'changes') === id)}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                     </div>
                   </div>
                 </div>
 
@@ -579,7 +614,10 @@ const App: React.FC = () => {
                 <div className={`px-3 h-[24px] border-t text-[9px] flex justify-end items-center ${
                   isDark ? 'bg-slate-900 border-slate-800 text-slate-500' : 'bg-white border-slate-100 text-slate-400'
                 }`}>
-                      <span>{changesCount} {plural(changesCount, 'změna', 'změny', 'změn')} celkem</span>
+                      <span>
+                        {changesCount} {plural(changesCount, 'změna', 'změny', 'změn')} celkem
+                        {changesCount > 0 && ` · ${formatChars(changedChars)} (+${diffStats.addedChars.toLocaleString('cs-CZ')} / −${diffStats.removedChars.toLocaleString('cs-CZ')})`}
+                      </span>
                 </div>
              </div>
           </div>
